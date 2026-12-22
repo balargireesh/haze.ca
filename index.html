@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Haze</title>
+  <meta name="claude:search" content="Haze staff web app for retail shops: login, time clock with punch in/out and breaks, staff schedules, attendance, shift swaps, time off, timesheets, reports and product transfers between stores with WhatsApp codes. Mobile-first purple and white app screens with a bottom tab bar. Similar to a shift scheduling and time-and-attendance app.">
+  <meta name="theme-color" content="#2b2340">
+  <meta name="description" content="Haze staff app: schedules, time clock and product transfers">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <!-- iPhone / iPad home-screen app -->
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Haze">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app"><div class="boot"><div class="spinner"></div></div></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- 1. Settings for this copy of the site -->
+  <script src="js/config.js"></script>
+  <!-- 2. Demo mode only (when API_URL is empty): runs the backend inside the browser -->
+  <script>
+    if (!(window.HAZE_CONFIG && window.HAZE_CONFIG.API_URL)) {
+      document.write('<script src="demo/mock-gas.js"><\/script><script src="backend/Code.js"><\/script><script src="demo/seed.js"><\/script>');
+    }
+  </script>
+  <!-- 3. Core app -->
+  <script src="js/app.js"></script>
+  <!-- 4. Modules (each one can be switched on/off in the Settings tab) -->
+  <script src="js/modules/transfer.js"></script>
+  <script src="js/modules/schedule.js"></script>
+  <script src="js/modules/sales.js"></script>
+  <!-- 5. Start -->
+  <script>App.start();</script>
+</body>
+</html>
