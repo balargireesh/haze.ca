@@ -4,7 +4,7 @@
  * Not used at all once the real Apps Script URL is set.
  */
 (function (global) {
-  var KEY = 'haze_demo_db_v9';
+  var KEY = 'haze_demo_db_v12';
   var mem = {};
   var store = (function () {
     try { return JSON.parse(global.localStorage.getItem(KEY)) || {}; } catch (e) { return {}; }

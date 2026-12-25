@@ -56,6 +56,8 @@
   /* ---- multi-store ---- */
   /** Optional staff pages switched on in Settings (or per person for My Hours). */
   App.staffPage = function (k) { var c = App.state.config; return !!(c && c.staffPages && c.staffPages[k]); };
+  /** Hidden features (switches in Settings). Missing flag = hidden. */
+  App.feature = function (k) { var c = App.state.config; return !!(c && c.features && c.features[k] === true); };
   App.multi = function () { return !!(App.state.config && App.state.config.multistore); };
   App.myStores = function () { return (App.state.config && App.state.config.myStores) || []; };
   /** Store currently selected in the switcher. '' = all of my stores. */
@@ -465,10 +467,114 @@
   }
 
   /* ---------------- core pages ---------------- */
+  /* ---------------- Announcements (top of Alerts) ---------------- */
+  var photoCache = {};
+  function loadPhoto(img) {
+    var id = img.getAttribute('data-ph');
+    if (photoCache[id]) { img.src = photoCache[id]; return; }
+    App.api('ann.photo', { photoId: id }).then(function (d) { photoCache[id] = d.image; img.src = d.image; }, function () { img.alt = 'Photo unavailable'; });
+  }
+  function shrinkFile(file, max) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
+        c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.78));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Could not read that photo.')); };
+      img.src = url;
+    });
+  }
+  function renderAnnouncements(box, tag) {
+    var cfg = App.state.config || {}, tags = cfg.annTags || [], mgr = App.can('manager');
+    box.innerHTML = App.spinner();
+    App.api('ann.list', { tag: tag, manage: mgr }).then(function (list) {
+      var today = App.today();
+      var html = '<div class="row" style="margin:0 0 10px"><h2 class="grow" style="margin:0">Announcements</h2>' + (mgr ? '<button class="btn primary sm" id="annNew">+ New</button>' : '') + '</div>';
+      if (tags.length) html += '<div class="chips" style="margin:0 0 10px">' + ['', ].concat(tags).map(function (t) {
+        return '<a href="#/notifications' + (t ? '?tag=' + encodeURIComponent(t) : '') + '" class="chip' + (t === tag ? '' : ' gray') + '" style="text-decoration:none;padding:5px 12px">' + esc(t || 'All') + '</a>';
+      }).join('') + '</div>';
+      html += list.length ? list.map(function (a, i) {
+        var expired = a.until && a.until < today;
+        return '<div class="card" style="margin-bottom:10px' + (expired ? ';opacity:.6' : '') + '">' +
+          (a.tags.length ? '<div class="chips" style="margin:0 0 6px">' + a.tags.map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
+          '<h3 style="font-size:1.08rem">' + esc(a.title) + '</h3>' +
+          (a.body ? '<div style="white-space:pre-wrap;margin-top:6px">' + esc(a.body) + '</div>' : '') +
+          (a.photos.length ? '<div class="annph">' + a.photos.map(function (p) { return '<img data-ph="' + esc(p) + '" alt="Announcement photo" loading="lazy">'; }).join('') + '</div>' : '') +
+          '<div class="small muted" style="margin-top:8px">' + esc(a.by) + ' · ' + esc(App.fmtDT(a.created)) + (a.updated ? ' · edited' : '') +
+          (App.multi() ? ' · ' + (a.stores ? '📍 ' + esc(a.stores.join(', ')) : 'All stores') : '') + (a.until ? ' · ' + (expired ? 'ended ' : 'until ') + esc(App.fmtDay(a.until)) : '') + '</div>' +
+          (a.mine ? '<div class="btns" style="margin-top:8px"><button class="btn sm" data-ae="' + i + '">Edit</button><button class="btn sm ghost" data-ar="' + i + '" style="color:var(--bad)">Remove</button></div>' : '') +
+          '</div>';
+      }).join('') : '<div class="card empty">' + (tag ? 'No ' + esc(tag) + ' announcements.' : 'No announcements yet.') + '</div>';
+      box.innerHTML = html;
+      App.$$('img[data-ph]', box).forEach(function (img) { loadPhoto(img); img.onclick = function () { if (img.src) App.modal('Photo', '<img src="' + img.src + '" style="width:100%;border-radius:12px" alt="">'); }; });
+      var nb = App.$('#annNew', box); if (nb) nb.onclick = function () { editAnnouncement(null, box, tag); };
+      App.on(box, '[data-ae]', 'click', function (e, b) { editAnnouncement(list[+b.dataset.ae], box, tag); });
+      App.on(box, '[data-ar]', 'click', function (e, b) {
+        var a = list[+b.dataset.ar];
+        App.ask('Remove announcement?', '"' + a.title + '" will be hidden for everyone.', { ok: 'Remove', danger: true }).then(function (v) {
+          if (v === null) return;
+          App.api('ann.remove', { id: a.id }).then(function () { App.toast('Removed'); renderAnnouncements(box, tag); }, App.fail);
+        });
+      });
+    }, function (e) { box.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
+  }
+  function editAnnouncement(a, box, tag) {
+    var cfg = App.state.config || {}, tags = cfg.annTags || [], isNew = !a, owner = cfg.allStores !== false;
+    a = a || { title: '', body: '', tags: [], stores: owner ? null : (App.store() ? [App.store()] : App.myStores().slice(0, 1)), photos: [], until: '' };
+    var keep = a.photos.slice(), added = [];
+    App.modal(isNew ? 'New announcement' : 'Edit announcement',
+      '<form id="af"><label class="f">Title<input name="title" maxlength="120" required value="' + esc(a.title) + '" placeholder="e.g. New flavours arriving Friday"></label>' +
+      '<label class="f">Message<textarea name="body" placeholder="Details, prices, dates…">' + esc(a.body) + '</textarea></label>' +
+      (tags.length ? '<div class="f" style="font-size:.85rem;font-weight:600;color:var(--muted);margin-bottom:12px">Tags<div class="chips" style="margin-top:6px">' + tags.map(function (t) {
+        return '<label class="chip gray" style="cursor:pointer;padding:6px 12px"><input type="checkbox" data-tag="' + esc(t) + '"' + (a.tags.indexOf(t) >= 0 ? ' checked' : '') + ' style="margin-right:6px">' + esc(t) + '</label>';
+      }).join('') + '</div></div>' : '') +
+      (App.multi() ? '<div class="f" style="font-size:.85rem;font-weight:600;color:var(--muted);margin-bottom:12px">Send to' +
+        (owner ? '<label class="check" style="margin:8px 0 4px"><input type="checkbox" data-allst' + (!a.stores ? ' checked' : '') + '> <b>All stores</b></label>' : '') +
+        App.myStores().map(function (st) { return '<label class="check" style="margin:4px 0"><input type="checkbox" data-st="' + esc(st) + '"' + (a.stores && a.stores.indexOf(st) >= 0 ? ' checked' : '') + '> ' + esc(st) + '</label>'; }).join('') + '</div>' : '') +
+      '<label class="f">Show until (optional)<input type="date" name="until" value="' + esc(a.until) + '"><div class="hint">Leave empty to keep showing it.</div></label>' +
+      '<div class="f" style="font-size:.85rem;font-weight:600;color:var(--muted)">Photos (up to 3)</div><div class="annph" id="phs" style="margin:6px 0 8px"></div>' +
+      '<label class="btn sm" style="margin-bottom:14px">📷 Add photos<input type="file" accept="image/*" multiple id="pf" class="hide"></label>' +
+      (!isNew ? '<label class="check"><input type="checkbox" name="notifyAgain"> Notify staff again about this update</label>' : '') +
+      '<button class="btn primary block big" id="as">' + (isNew ? 'Post announcement' : 'Save changes') + '</button></form>',
+      function (m, mm) {
+        var phs = App.$('#phs', m);
+        function drawPhotos() {
+          phs.innerHTML = keep.map(function (id, i) { return '<div class="phx"><img data-ph="' + esc(id) + '" alt=""><button type="button" data-k="' + i + '" aria-label="Remove photo">✕</button></div>'; }).join('') +
+            added.map(function (src, i) { return '<div class="phx"><img src="' + src + '" alt=""><button type="button" data-n="' + i + '" aria-label="Remove photo">✕</button></div>'; }).join('');
+          App.$$('img[data-ph]', phs).forEach(loadPhoto);
+          App.on(phs, '[data-k]', 'click', function (e, b) { keep.splice(+b.dataset.k, 1); drawPhotos(); });
+          App.on(phs, '[data-n]', 'click', function (e, b) { added.splice(+b.dataset.n, 1); drawPhotos(); });
+        }
+        drawPhotos();
+        App.$('#pf', m).onchange = function () {
+          var files = Array.prototype.slice.call(this.files || []), room = 3 - keep.length - added.length;
+          if (files.length > room) App.toast('Up to 3 photos — added the first ' + Math.max(room, 0), true);
+          Promise.all(files.slice(0, Math.max(room, 0)).map(function (f) { return shrinkFile(f, 1080); })).then(function (urls) { added = added.concat(urls); drawPhotos(); }, App.fail);
+          this.value = '';
+        };
+        var ac = App.$('[data-allst]', m);
+        var sync = function () { App.$$('[data-st]', m).forEach(function (c) { c.disabled = !!(ac && ac.checked); }); };
+        if (ac) { ac.onchange = sync; sync(); }
+        App.$('#af', m).onsubmit = function (e) {
+          e.preventDefault();
+          var f = App.form(e.target);
+          var payload = { id: a.id, title: f.title, body: f.body, until: f.until, notifyAgain: !!f.notifyAgain,
+            tags: App.$$('[data-tag]', m).filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.tag; }),
+            allStores: !!(ac && ac.checked), stores: App.$$('[data-st]', m).filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.st; }),
+            keepPhotos: keep, images: added };
+          App.busy(App.$('#as', m), function () { return App.api('ann.save', payload).then(function () { mm.close(); App.toast(isNew ? 'Announcement posted' : 'Saved'); renderAnnouncements(box, tag); }); });
+        };
+      });
+  }
+
   App.page({
-    id: 'notifications', title: 'Notifications', icon: '🔔', group: 'Account', noTile: true,
-    render: function (el) {
-      el.innerHTML = App.spinner();
+    id: 'notifications', title: 'Alerts', icon: '🔔', group: 'Account', noTile: true,
+    render: function (el, params) {
+      el.innerHTML = '<div id="annBox"></div><div id="notifBox">' + App.spinner() + '</div>';
+      renderAnnouncements(App.$('#annBox', el), params.tag || '');
+      var nb = App.$('#notifBox', el);
       return App.api('notif.list').then(function (d) {
         var html = '';
         if (d.reminders && d.reminders.length) {
@@ -480,7 +586,7 @@
         html += d.items.length ? '<div class="card list">' + d.items.map(function (n) {
           return '<div class="item' + (n.read ? '' : '') + '"><div' + (n.read ? '' : ' style="font-weight:600"') + '>' + (n.read ? '' : '<span class="dot in" style="width:8px;height:8px;box-shadow:none"></span>') + esc(n.text) + '</div><div class="small muted">' + esc(App.fmtDT(n.created)) + '</div></div>';
         }).join('') + '</div>' : '<div class="card empty">No notifications yet.</div>';
-        el.innerHTML = html;
+        nb.innerHTML = html;
         var mr = App.$('#mr', el);
         if (mr) mr.onclick = function () { App.busy(mr, function () { return App.api('notif.read').then(function () { App.state.unread = 0; App.render(); }); }); };
         App.state.unread = d.unread;
@@ -648,7 +754,7 @@
       return App.api('settings.get').then(function (rows) {
         var groups = {};
         rows.forEach(function (r) { var g = r.key.split('.')[0]; (groups[g] = groups[g] || []).push(r); });
-        var names = { site: 'Site', module: 'Modules (turn systems on/off)', multistore: 'Multi-store', transfer: 'Transfers', sales: 'Daily sales', staff: 'Optional staff pages (switches)', archive: 'Archive (nightly)', whatsapp: 'WhatsApp', shop: 'Shop hours', schedule: 'Schedule', attendance: 'Attendance rules', supervisor: 'Supervisor permissions', clock: 'Clock-in (GPS, phone lock, photo)', kiosk: 'Shared tablet (kiosk)', session: 'Login' };
+        var names = { site: 'Site', module: 'Modules (turn systems on/off)', multistore: 'Multi-store', transfer: 'Transfers', sales: 'Daily sales', staff: 'Optional staff pages (switches)', feature: 'Hidden pages (switches)', archive: 'Archive (nightly)', whatsapp: 'WhatsApp', shop: 'Shop hours', schedule: 'Schedule', attendance: 'Attendance rules', supervisor: 'Supervisor permissions', clock: 'Clock-in (GPS, phone lock, photo)', kiosk: 'Shared tablet (kiosk)', session: 'Login' };
         var html = '<p class="muted small" style="margin-top:0">These are the rows of the <b>Settings</b> tab in the spreadsheet. You can edit them here or in the sheet.</p><form id="sf">';
         Object.keys(groups).forEach(function (g) {
           html += '<h2>' + esc(names[g] || g) + '</h2><div class="card">' + groups[g].map(function (r) {

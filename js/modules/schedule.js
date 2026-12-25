@@ -108,8 +108,8 @@
   A.page({
     id: 'clock', title: 'Time Clock', icon: '⏱️', group: 'Me', module: MOD,
     render: function (el) {
-      el.innerHTML = '<div id="clk"></div><button class="btn block" style="margin-top:14px" id="corr">Report a missed or wrong punch</button><div id="myreq"></div>';
-      A.$('#corr', el).onclick = function (e) {
+      el.innerHTML = '<div id="clk"></div>' + (A.feature('punchRequests') || A.feature('approvals') ? '<button class="btn block" style="margin-top:14px" id="corr">Report a missed or wrong punch</button>' : '<p class="small muted" style="text-align:center;margin-top:12px">Forgot to punch or wrong time? Tell your manager.</p>') + '<div id="myreq"></div>';
+      if (A.$('#corr', el)) A.$('#corr', el).onclick = function (e) {
         var b = e.currentTarget;
         A.busy(b, function () {
           var to = A.today(), from = A.addDays(to, -13);
@@ -289,7 +289,7 @@
 
   /* ================= Time off ================= */
   A.page({
-    id: 'time-off', title: 'Time Off', icon: '🌴', group: 'Me', module: MOD,
+    id: 'time-off', title: 'Time Off', icon: '🌴', group: 'Me', module: MOD, visible: function () { return A.feature('timeOff'); },
     render: function (el) {
       el.innerHTML = A.spinner();
       return A.api('req.list', { scope: 'mine', type: 'time_off' }).then(function (reqs) {
@@ -325,7 +325,7 @@
 
   /* ================= Schedule management / team schedule ================= */
   A.page({
-    id: 'team-schedule', icon: '🗓️', group: 'Team', role: 'supervisor', module: MOD,
+    id: 'team-schedule', icon: '🗓️', group: 'Team', role: 'supervisor', module: MOD, visible: function () { return A.feature('scheduleManagement'); },
     get title() { return A.can('manager') ? 'Schedule Management' : 'Team Schedule'; },
     get sub() { return A.can('manager') ? 'Create & publish' : 'Coverage'; },
     render: function (el) {
@@ -454,9 +454,59 @@
     }
   });
 
+  /* ================= Report missed punch (Home button) + Punch corrections (managers) ================= */
+  A.page({
+    id: 'missed-punch', title: 'Report Missed Punch', icon: '✋', group: 'Me', module: MOD, sub: 'Forgot to punch or wrong time',
+    visible: function () { return A.feature('punchRequests') || A.feature('approvals'); },
+    render: function (el) {
+      el.innerHTML = '<div class="card"><p style="margin-top:0">Forgot to punch in or out, or a punch time is wrong? Send it to your manager here. They check it and fix your record.</p>' +
+        '<button class="btn primary block big" id="open">Report a missed or wrong punch</button></div><div id="myreq">' + A.spinner() + '</div>';
+      var openForm = function () {
+        var b = A.$('#open', el);
+        A.busy(b, function () { var to = A.today(), from = A.addDays(to, -13); return A.api('clock.recent', {}).then(function (punches) { correctionModal(punches, from); }); });
+      };
+      A.$('#open', el).onclick = openForm;
+      A.api('req.list', { scope: 'mine' }).then(function (all) {
+        var reqs = all.filter(function (r) { return r.type === 'missed_punch' || r.type === 'correction'; }).slice(0, 15);
+        A.$('#myreq', el).innerHTML = '<h2>My requests</h2>' + (reqs.length ? '<div class="card list">' + reqs.map(function (r) { return reqCard(r); }).join('') + '</div>' : '<div class="card empty">No requests yet.</div>');
+      }, function () { A.$('#myreq', el).innerHTML = ''; });
+    }
+  });
+
+  A.page({
+    id: 'punch-corrections', title: 'Punch Corrections', icon: '🛠️', group: 'Team', role: 'supervisor', module: MOD, sub: 'Missed & wrong punches',
+    visible: function () { return A.feature('punchRequests') && !A.feature('approvals'); },
+    render: function (el, params) {
+      var tab = params.tab || 'open', mgr = A.can('manager');
+      el.innerHTML = '<div class="seg" style="margin-bottom:12px">' + [['open', 'Waiting'], ['done', 'Done']].map(function (t) { return '<button data-t="' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div><div id="rl">' + A.spinner() + '</div>';
+      A.on(el, '.seg button', 'click', function (e, b) { location.hash = '#/punch-corrections?tab=' + b.dataset.t; });
+      return A.api('req.list', { scope: 'review', status: tab }).then(function (all) {
+        var me = A.state.user.id, list = all.filter(function (r) { return r.type === 'missed_punch' || r.type === 'correction'; });
+        A.$('#rl', el).innerHTML = list.length ? '<div class="card list">' + list.map(function (r) {
+          var acts = '';
+          if (tab === 'open' && (mgr || r.userId !== me)) {
+            acts = '<div class="btns" style="margin-top:8px">' + (mgr ? '<button class="btn sm ok" data-d="approve" data-id="' + r.id + '">Approve</button><button class="btn sm bad" data-d="reject" data-id="' + r.id + '">Reject</button>'
+              : '<button class="btn sm" data-d="recommend" data-id="' + r.id + '">Add recommendation</button>') + '</div>';
+          }
+          return reqCard(r, acts);
+        }).join('') + '</div>' : '<div class="card empty">' + (tab === 'open' ? 'No punch corrections waiting. 🎉' : 'No reviewed corrections yet.') + '</div>';
+        A.on(el, '[data-d]', 'click', function (e, b) {
+          var d = b.dataset.d, r = list.filter(function (x) { return x.id === b.dataset.id; })[0];
+          A.ask(d === 'approve' ? 'Approve this correction?' : d === 'reject' ? 'Reject this correction?' : 'Your recommendation',
+            d === 'approve' ? 'The punch will be added. The original record is kept and the change is logged.' : '',
+            { ok: d === 'approve' ? 'Approve' : d === 'reject' ? 'Reject' : 'Send', danger: d === 'reject', input: d === 'recommend' ? 'Note for the manager' : 'Note (optional)', required: d === 'recommend' ? 'Write a note' : '' })
+            .then(function (note) {
+              if (note === null) return;
+              A.api('req.review', { id: r.id, decision: d, note: note }).then(function () { A.toast('Done'); A.render(); }, A.fail);
+            });
+        });
+      });
+    }
+  });
+
   /* ================= Approvals ================= */
   A.page({
-    id: 'approvals', icon: '✅', group: 'Team', role: 'supervisor', module: MOD,
+    id: 'approvals', icon: '✅', group: 'Team', role: 'supervisor', module: MOD, visible: function () { return A.feature('approvals'); },
     title: 'Requests & Approvals',
     sub: 'Time off & punch corrections',
     render: function (el, params) {

@@ -423,3 +423,26 @@ Both are switches in **Settings → Clock-in** and start **off**.
 
 ### Upgrading to v1.4
 Paste the new `Code.gs`, run **setup**, and allow the new **Google Drive** permission (needed to save photos). Deploy a **new version** and upload the website files.
+
+### Hidden pages (switches, off by default)
+| Setting | What it shows when TRUE |
+|---|---|
+| `feature.scheduleManagement` | Schedule Management / Team Schedule for managers and supervisors |
+| `feature.approvals` | Requests & Approvals, plus the staff "Report a missed or wrong punch" button. While off, managers fix punches directly in Employee Attendance. |
+| `feature.punchRequests` (**on** by default) | A **Report Missed Punch** button on everyone's Home screen, and a **Punch Corrections** page for managers and supervisors to approve or reject them (used while Requests & Approvals is hidden) |
+| `feature.timeOff` | The staff Time Off page |
+| `transfer.whatsapp` | The "Send code on WhatsApp" button on transfers (email to the store still works) |
+
+My Schedule stays controlled by `staff.mySchedule` (off by default). With the new backend, the server also refuses time-off and punch-correction requests while their switch is off.
+
+## 15. Announcements (Alerts page)
+
+Managers post promotions, new products and notices at the top of **Alerts** (🔔).
+
+- **Who can post:** managers only. A manager with *All stores* (the owner) can send to **All stores** or pick stores; a store manager can send only to their own store(s).
+- **Who sees it:** staff see posts for *All stores* plus their own shop. They never see other shops' names: a post sent to Abbotsford + Maple Ridge shows only "Haze Abbotsford" to Abbotsford staff.
+- **Tags:** set the list in Settings → `ann.tags` (default: Promotion, New product, Price change, Event, Important). Staff can filter by tag.
+- **Photos:** up to 3 per post, resized on the phone, saved in the Drive folder "Announcement Photos".
+- **Editing:** only the person who posted can edit or remove it (change text, tags, stores, photos). Tick "Notify staff again" to re-alert people.
+- **Show until:** optional end date; after it, staff no longer see the post (the author still does, greyed out).
+- Data lives in the new **Announcements** tab (created automatically).

@@ -24,6 +24,7 @@ var TABS = {
   Notifications: ['id', 'userId', 'text', 'created', 'read'],
   Posts:         ['id', 'kind', 'text', 'by', 'created', 'store'],
   Audit:         ['id', 'time', 'userId', 'action', 'details'],
+  Announcements: ['id', 'title', 'body', 'tags', 'stores', 'photos', 'until', 'by', 'created', 'updated', 'active'],
   Sales:         ['id', 'store', 'date', 'shift', 'cash', 'card', 'total', 'notes', 'userId', 'created', 'updatedBy', 'updated']
 };
 
@@ -50,6 +51,12 @@ var DEFAULT_SETTINGS = [
   ['attendance.autoCloseHours', '16', 'An open shift older than this many hours is treated as a missed punch-out'],
   ['supervisor.canAssignShifts', 'FALSE', 'Supervisors may create, assign and reassign shifts'],
   ['clock.allowMobile', 'TRUE', 'Staff may punch in from their own phone after logging in'],
+  ['feature.scheduleManagement', 'FALSE', 'Show Schedule Management / Team Schedule to managers and supervisors (building and publishing shifts)'],
+  ['feature.approvals', 'FALSE', 'Show Requests & Approvals to managers and supervisors, and the "Report a missed or wrong punch" button to staff'],
+  ['ann.tags', 'Promotion,New product,Price change,Event,Important', 'Tags managers can put on announcements, comma separated'],
+  ['feature.punchRequests', 'TRUE', 'Show the Report Missed Punch button to staff and the Punch Corrections page to managers'],
+  ['feature.timeOff', 'FALSE', 'Show the Time Off page to staff (time-off requests)'],
+  ['transfer.whatsapp', 'FALSE', 'Show the "Send code on WhatsApp" button on transfers'],
   ['staff.mySchedule', 'FALSE', 'Show the My Schedule page to staff (their own weekly shifts)'],
   ['staff.myAttendance', 'FALSE', 'Show the My Hours page to all staff (hours worked and punches). Can also be turned on for one person in Users & PINs.'],
   ['staff.shiftRequests', 'FALSE', 'Show the Shift Requests page (swap, offer, pick up open shifts)'],
@@ -174,6 +181,10 @@ var ROUTES = {
   'sales.save':       { fn: salesSave_, role: 'staff', module: 'sales', write: true },
   'sales.mine':       { fn: salesMine_, role: 'staff', module: 'sales' },
   'sales.report':     { fn: salesReport_, role: 'manager', module: 'sales' },
+  'ann.list':         { fn: annList_, role: 'staff' },
+  'ann.save':         { fn: annSave_, role: 'manager', write: true },
+  'ann.remove':       { fn: annRemove_, role: 'manager', write: true },
+  'ann.photo':        { fn: annPhoto_, role: 'staff' },
   'posts.list':       { fn: postsList_, role: 'staff', module: 'schedule' },
   'posts.create':     { fn: postsCreate_, role: 'supervisor', module: 'schedule', write: true }
 };
@@ -497,8 +508,9 @@ function config_(u) {
     perms: { supervisorAssign: on_('supervisor.canAssignShifts'), supervisorSwaps: on_('supervisor.canApproveSwaps'), mobileClock: on_('clock.allowMobile') },
     multistore: multi_(), myStores: multi_() ? myStores_(u) : [], allStores: allStores_(u), archiveMonths: num_('archive.months', 6),
     requireLocation: on_('clock.requireLocation'),
-    salesShifts: list_(s['sales.shifts']),
+    salesShifts: list_(s['sales.shifts']), annTags: list_(s['ann.tags']),
     deviceLock: on_('clock.deviceLock'), punchPhoto: on_('clock.photo'),
+    features: { scheduleManagement: on_('feature.scheduleManagement'), approvals: on_('feature.approvals'), punchRequests: on_('feature.punchRequests'), timeOff: on_('feature.timeOff'), whatsapp: on_('transfer.whatsapp') },
     staffPages: { mySchedule: on_('staff.mySchedule'), myAttendance: canSeeHours_(u), shiftRequests: on_('staff.shiftRequests'), availability: on_('staff.availability') }
   };
   Object.keys(s).forEach(function (k) { if (k.indexOf('module.') === 0) c.modules[k.slice(7)] = isTrue_(s[k]); });
@@ -1247,6 +1259,8 @@ function reqCreate_(p, u) {
   var type = p.type, d = p.data || {}, now = nowLocal_();
   if (!REQ_TYPES[type] || type === 'flag') throw err_('Unknown request type.');
   if (SWITCHED_REQ_TYPES[type] && !on_(SWITCHED_REQ_TYPES[type])) throw err_('This kind of request is switched off. Please ask your manager.');
+  if (type === 'time_off' && !on_('feature.timeOff')) throw err_('Time-off requests are switched off. Please ask your manager.');
+  if ((type === 'missed_punch' || type === 'correction') && !on_('feature.punchRequests') && !on_('feature.approvals')) throw err_('Punch corrections are handled by your manager directly. Please tell them the right time.');
   var r = { id: id_('R'), type: type, userId: u.id, targetUserId: '', shiftId: '', data: '', status: 'pending', reviewNote: '', reviewedBy: '', reviewedAt: '', created: now };
   var clean = { reason: String(d.reason || d.note || '').trim().slice(0, 500) };
   if (type === 'missed_punch') {
@@ -1626,4 +1640,106 @@ function cleanupPhotos_() {
   var it = root.getFolders(), n = 0;
   while (it.hasNext()) { var f = it.next(); if (/^\d{4}-\d{2}$/.test(f.getName()) && f.getName() < cutYm) { f.setTrashed(true); n++; } }
   return n;
+}
+
+/* =================================================================
+ * Announcements (shown at the top of Alerts)
+ * Managers post to all stores or chosen stores, with tags and up to 3 photos.
+ * Only the person who posted can edit or remove it. Photos live in Google Drive.
+ * ================================================================= */
+function driveFolder_(propKey, name) {
+  var props = PropertiesService.getScriptProperties(), id = props.getProperty(propKey), f = null;
+  if (id) { try { f = DriveApp.getFolderById(id); } catch (e) { f = null; } }
+  if (!f) { f = DriveApp.createFolder((settings_()['site.name'] || 'Haze') + ' ' + name); props.setProperty(propKey, f.getId()); }
+  return f;
+}
+function annStores_(a) { var s = String(a.stores || '').trim(); return (!s || s === 'ALL') ? null : list_(s); }
+function annVisible_(a, u) {
+  if (!isTrue_(a.active === '' ? 'TRUE' : a.active)) return false;
+  if (!multi_()) return true;
+  var st = annStores_(a); if (st === null) return true;
+  return st.some(function (x) { return canStore_(u, x); });
+}
+function annOut_(a, u) {
+  var st = annStores_(a);
+  // Only the author and all-stores managers see the full list of shops; everyone else sees just their own shop(s)
+  if (st && a.by !== u.id && !allStores_(u)) st = st.filter(function (x) { return canStore_(u, x); });
+  return { id: a.id, title: a.title, body: a.body, tags: list_(a.tags), stores: st, photos: list_(a.photos), until: a.until || '',
+    by: nameOf_(a.by), mine: a.by === u.id, created: a.created, updated: a.updated || '' };
+}
+function annList_(p, u) {
+  var today = nowLocal_().slice(0, 10);
+  return read_('Announcements').filter(function (a) {
+    if (!a.id || !annVisible_(a, u)) return false;
+    if (a.until && a.until < today && !(p.manage && a.by === u.id)) return false;
+    return !p.tag || list_(a.tags).indexOf(p.tag) >= 0;
+  }).sort(byKey_('created')).reverse().slice(0, Number(p.limit) || 60).map(function (a) { return annOut_(a, u); });
+}
+/** Adds many notifications in one write (fast even for hundreds of people). */
+function notifyMany_(ids, text) {
+  if (!ids.length) return;
+  var h = head_('Notifications'), sh = sheet_('Notifications'), now = nowLocal_();
+  var rows = ids.map(function (uid) { var o = { id: id_('N'), userId: uid, text: text, created: now, read: 'FALSE' }; return h.map(function (k) { return cellOut_(o[k]); }); });
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, h.length).setValues(rows);
+  delete CACHE.Notifications;
+}
+function annSave_(p, u) {
+  var title = String(p.title || '').trim(), body = String(p.body || '').trim();
+  if (!title) throw err_('Add a title.');
+  if (title.length > 120) throw err_('Keep the title under 120 characters.');
+  var allowed = list_(settings_()['ann.tags']);
+  var tags = (p.tags || []).map(String).filter(function (t) { return allowed.indexOf(t) >= 0; });
+  // target stores
+  var stores = 'ALL';
+  if (multi_()) {
+    if (p.allStores || p.stores === 'ALL') { if (!allStores_(u)) throw err_('Only an all-stores manager can post to every store. Choose your store(s).'); stores = 'ALL'; }
+    else {
+      var pick = (p.stores || []).filter(function (x) { return stores_().indexOf(x) >= 0; });
+      if (!pick.length) throw err_('Choose at least one store, or All stores.');
+      pick.forEach(function (x) { if (!canStore_(u, x)) throw err_('You do not manage ' + x + '.'); });
+      stores = pick.join(', ');
+    }
+  }
+  var until = String(p.until || '').trim();
+  if (until && !isDate_(until)) throw err_('Choose a valid "show until" date.');
+  var old = p.id ? read_('Announcements').filter(function (a) { return a.id === p.id; })[0] : null;
+  if (p.id && !old) throw err_('Announcement not found.');
+  if (old && old.by !== u.id) throw err_('Only ' + nameOf_(old.by) + ' can edit this announcement.');
+  // photos: keep the ones still listed, add new uploads (max 3)
+  var keep = (p.keepPhotos || []).filter(function (id) { return old && list_(old.photos).indexOf(id) >= 0; });
+  var imgs = (p.images || []).slice(0, Math.max(0, 3 - keep.length));
+  var ids = keep.slice();
+  if (imgs.length) {
+    var folder = driveFolder_('annPhotos', 'Announcement Photos');
+    imgs.forEach(function (img, i) {
+      var data = String(img || '').replace(/^data:image\/\w+;base64,/, '');
+      if (!data || data.length > 1500000) throw err_('A photo is missing or too large.');
+      var f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(data), 'image/jpeg', nowLocal_().replace(/:/g, '-') + ' ' + title.slice(0, 40) + ' ' + (i + 1) + '.jpg'));
+      ids.push(f.getId());
+    });
+  }
+  var rec = old || { id: id_('AN'), by: u.id, created: nowLocal_(), active: 'TRUE' };
+  rec.title = title; rec.body = body.slice(0, 3000); rec.tags = tags.join(', '); rec.stores = stores; rec.photos = ids.join(','); rec.until = until;
+  if (old) { rec.updated = nowLocal_(); update_('Announcements', rec); } else append_('Announcements', rec);
+  if (!old || p.notifyAgain) {
+    var reach = activeUsers_().filter(function (x) { return x.id !== u.id && annVisible_(rec, x); }).map(function (x) { return x.id; });
+    notifyMany_(reach, (tags.length ? '[' + tags.join(', ') + '] ' : '') + (old ? 'Updated: ' : '') + title);
+  }
+  audit_(u, old ? 'ann.update' : 'ann.create', { id: rec.id, title: title, stores: stores });
+  return annOut_(rec, u);
+}
+function annRemove_(p, u) {
+  var a = read_('Announcements').filter(function (x) { return x.id === p.id; })[0];
+  if (!a) throw err_('Announcement not found.');
+  if (a.by !== u.id) throw err_('Only ' + nameOf_(a.by) + ' can remove this announcement.');
+  a.active = 'FALSE'; a.updated = nowLocal_(); update_('Announcements', a);
+  audit_(u, 'ann.remove', { id: a.id, title: a.title });
+  return { ok: true };
+}
+function annPhoto_(p, u) {
+  var a = read_('Announcements').filter(function (x) { return list_(x.photos).indexOf(p.photoId) >= 0; })[0];
+  if (!a || !annVisible_(a, u)) throw err_('Photo not found.');
+  var blob;
+  try { blob = DriveApp.getFileById(p.photoId).getBlob(); } catch (e) { throw err_('This photo was deleted.'); }
+  return { image: 'data:image/jpeg;base64,' + Utilities.base64Encode(blob.getBytes()) };
 }

@@ -92,7 +92,7 @@
       (t.notes ? '<p class="small">' + esc(t.notes) + '</p>' : '') +
       '<p class="small muted">Created by ' + esc(t.createdBy) + ', ' + esc(A.fmtDT(t.createdAt)) + (t.receivedAt ? '<br>Received by ' + esc(t.receivedBy) + ', ' + esc(A.fmtDT(t.receivedAt)) : '') + '</p>' +
       '<div class="stack">' +
-      (t.status === 'sent' ? '<a class="btn ok block" target="_blank" rel="noopener" href="' + esc(waLink(t)) + '">Send code on WhatsApp</a>' + (hasWa ? '' : '<div class="hint">No WhatsApp number is set for ' + esc(t.to) + ' (Stores page) or in Settings, so WhatsApp will ask you who to send it to.</div>') : '') +
+      (t.status === 'sent' && A.feature('whatsapp') ? '<a class="btn ok block" target="_blank" rel="noopener" href="' + esc(waLink(t)) + '">Send code on WhatsApp</a>' + (hasWa ? '' : '<div class="hint">No WhatsApp number is set for ' + esc(t.to) + ' (Stores page) or in Settings, so WhatsApp will ask you who to send it to.</div>') : '') +
       (t.status === 'sent' && !fresh ? '<button class="btn primary block" id="rcv">✓ Mark as received at ' + esc(t.to) + '</button>' : '') +
       '<button class="btn block" id="pr">🖨️ Print transfer sheet</button>' +
       '<button class="btn block" id="cp">Copy code</button>' +
