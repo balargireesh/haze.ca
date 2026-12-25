@@ -7,6 +7,6 @@
  * and put the new URL in this file of the copied site. See README.md.
  */
 window.HAZE_CONFIG = {
-  API_URL: 'https://script.google.com/macros/s/AKfycbymlI-PVWBfzZ139uBjKCJl7oE0rRwde60-VSf8AfMRZzBBFhtv3D_-QoFDtV2O-mFe/exec',
+  API_URL: 'https://script.google.com/macros/s/AKfycbysirqLoLMvjNonpUHfHVAOBSGFKbsC-2WTvk1MT7qP6ULIqEla6GtcGU3svEW8-7G9/exec',
   APP_NAME: 'Haze'
 };
