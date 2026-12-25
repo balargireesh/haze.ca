@@ -33,7 +33,7 @@ var DEFAULT_SETTINGS = [
   ['site.timezone', 'America/Vancouver', 'Shop time zone (IANA name). All times follow this.'],
   ['module.transfer', 'TRUE', 'Product transfer module: TRUE = on, FALSE = off'],
   ['module.schedule', 'TRUE', 'Schedule & attendance module: TRUE = on, FALSE = off'],
-  ['module.sales', 'TRUE', 'Daily sales module (cash and card per shift): TRUE = on, FALSE = off'],
+  ['module.sales', 'FALSE', 'Daily sales module (cash and card per shift): TRUE = on, FALSE = off (off by default)'],
   ['sales.shifts', 'Morning,Evening,Night', 'Shift names for sales entry, comma separated'],
   ['sales.editDays', '1', 'How many days back staff may still edit their own sales entry (managers can always edit)'],
   ['multistore.enabled', 'FALSE', 'Multi-store mode: TRUE = schedules, staff and attendance are kept per store (Stores tab). FALSE = one shop, works exactly like before'],
