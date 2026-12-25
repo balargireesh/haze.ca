@@ -9,7 +9,7 @@
  * The same file also runs in the browser for the demo (demo/mock-gas.js).
  */
 
-var HAZE_VERSION = '1.4.0';
+var HAZE_VERSION = '1.4.1';
 
 /* ---------- Sheet tabs and their columns ---------- */
 var TABS = {
@@ -509,7 +509,7 @@ function config_(u) {
     multistore: multi_(), myStores: multi_() ? myStores_(u) : [], allStores: allStores_(u), archiveMonths: num_('archive.months', 6),
     requireLocation: on_('clock.requireLocation'),
     salesShifts: list_(s['sales.shifts']), annTags: list_(s['ann.tags']),
-    deviceLock: on_('clock.deviceLock'), punchPhoto: on_('clock.photo'),
+    deviceLock: on_('clock.deviceLock'), punchPhoto: on_('clock.photo'), photoKeepMonths: num_('clock.photoKeepMonths', 6),
     features: { scheduleManagement: on_('feature.scheduleManagement'), approvals: on_('feature.approvals'), punchRequests: on_('feature.punchRequests'), timeOff: on_('feature.timeOff'), whatsapp: on_('transfer.whatsapp') },
     staffPages: { mySchedule: on_('staff.mySchedule'), myAttendance: canSeeHours_(u), shiftRequests: on_('staff.shiftRequests'), availability: on_('staff.availability') }
   };

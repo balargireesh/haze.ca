@@ -109,6 +109,7 @@
 
   /* ---- selfie for punches: resolves with a small JPEG data URL ---- */
   App.takePhoto = function (title) {
+    var km = Number((App.state.config || {}).photoKeepMonths) || 6, keep = km + (km === 1 ? ' month' : ' months');
     return new Promise(function (resolve, reject) {
       var stream = null, done = false;
       function stop() { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
@@ -119,8 +120,8 @@
       }
       var m = App.modal(title || 'Take a photo',
         '<div class="cam" id="camw"><video id="cv" playsinline autoplay muted></video></div>' +
-        '<p class="hint" style="text-align:center">Your photo is saved with this punch for attendance only.</p>' +
         '<button class="btn primary block big" id="snap" disabled>📸 Take photo</button>' +
+        '<p class="hint" style="text-align:center;margin-top:10px">🔒 This photo is only used to confirm it is really you punching in at the store. Only your store\'s supervisors and managers can see it, and it is deleted automatically after ' + keep + '.</p>' +
         '<input type="file" accept="image/*" capture="user" id="cf" class="hide">',
         function (el, mm) {
           var v = el.querySelector('#cv'), snap = el.querySelector('#snap'), cf = el.querySelector('#cf'), useFile = false;

@@ -1,7 +1,7 @@
 /* HAZE — service worker: lets the app install on phones and open quickly.
  * Files are loaded fresh when online and from the cache when offline.
  * Data always comes live from the spreadsheet (never cached). */
-var CACHE = 'haze-v7';
+var CACHE = 'haze-v8';
 var FILES = ['./', 'index.html', 'css/style.css', 'js/config.js', 'js/app.js', 'js/modules/transfer.js', 'js/modules/schedule.js', 'js/modules/sales.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
